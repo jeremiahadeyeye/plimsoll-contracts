@@ -1,8 +1,8 @@
 {
-  "_comment": "Byte sizes each contract wasm is compared against by scripts/check_wasm_growth.py. A wasm more than 5% larger than its entry prints a ::warning:: annotation; the job still passes. The hard ceiling is size-budgets.json, which fails CI. Refreshed on 2026-12-24 from the measured sizes after the repair and the four assigned issues (#314, #316, #318, #319): coverage_ledger 24205, covered_vault 14954, reporter_registry 8288.",
+  "_comment": "Byte sizes each contract wasm is compared against by scripts/check_wasm_growth.py. A wasm more than 5% larger than its entry prints a ::warning:: annotation; the job still passes. The hard ceiling is size-budgets.json, which fails CI. Refreshed on 2026-12-24 from the measured sizes after the repair and the four assigned issues (#314, #316, #318, #319): coverage_ledger 24305, covered_vault 14954, reporter_registry 8432.",
   "baseline": {
-    "coverage_ledger": 24205,
+    "coverage_ledger": 24305,
     "covered_vault": 14954,
-    "reporter_registry": 8288
+    "reporter_registry": 8432
   }
 }
