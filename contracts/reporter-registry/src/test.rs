@@ -378,3 +378,16 @@ fn execute_upgrade_before_the_delay_fails() {
     );
     assert!(client.pending_upgrade().is_some());
 }
+
+// ---- append-only error codes ----------------------------------------------
+
+#[test]
+fn retained_error_codes_keep_their_numbers() {
+    assert_eq!(RegistryError::InvalidMetadata as u32, 5);
+    assert_eq!(RegistryError::InvalidStakeAmount as u32, 6);
+    assert_eq!(RegistryError::InsufficientStake as u32, 7);
+    assert_eq!(RegistryError::TooManyTags as u32, 8);
+    assert_eq!(RegistryError::UntrustedLedger as u32, 9);
+    assert_eq!(RegistryError::CooldownActive as u32, 10);
+    assert_eq!(RegistryError::InvalidApiKeyHash as u32, 11);
+}

@@ -1828,3 +1828,14 @@ fn coverage_correlation_is_none_when_either_asset_is_uncovered() {
         })
     );
 }
+
+// ---- append-only error codes ----------------------------------------------
+
+#[test]
+fn retained_error_codes_keep_their_numbers() {
+    assert_eq!(LedgerError::SelfAlias as u32, 16);
+    assert_eq!(LedgerError::Paused as u32, 17);
+    assert_eq!(LedgerError::LedgerTooOld as u32, 18);
+    assert_eq!(LedgerError::NoReportToRetract as u32, 19);
+    assert_eq!(LedgerError::NoCoverage as u32, 20);
+}

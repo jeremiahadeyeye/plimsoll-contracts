@@ -33,8 +33,14 @@ pub enum RegistryError {
     InvalidName = 2,
     UpgradeNotProposed = 3,
     UpgradeDelayNotElapsed = 4,
-    CooldownActive = 5,
-    InvalidApiKeyHash = 6,
+    // Retained for wire compatibility; these are no longer raised.
+    InvalidMetadata = 5,
+    InvalidStakeAmount = 6,
+    InsufficientStake = 7,
+    TooManyTags = 8,
+    UntrustedLedger = 9,
+    CooldownActive = 10,
+    InvalidApiKeyHash = 11,
 }
 
 #[contractevent]

@@ -61,7 +61,12 @@ pub enum LedgerError {
     TooManyReporters = 13,
     UpgradeNotProposed = 14,
     UpgradeDelayNotElapsed = 15,
-    NoCoverage = 16,
+    // Retained for wire compatibility; these are no longer raised.
+    SelfAlias = 16,
+    Paused = 17,
+    LedgerTooOld = 18,
+    NoReportToRetract = 19,
+    NoCoverage = 20,
 }
 
 #[contractevent]
