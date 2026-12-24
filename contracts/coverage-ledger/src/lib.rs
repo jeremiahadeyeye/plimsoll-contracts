@@ -4,10 +4,10 @@
 #![no_std]
 
 use plimsoll_types::{
-    coverage_bps, AssetRecord, Coverage, CoverageSnapshot, PendingUpgrade, RegistryClient,
-    ReserveReport, Role, SupplySnapshot, Tier, INSTANCE_EXTEND_TO, INSTANCE_THRESHOLD,
-    MAX_PLAUSIBLE_BPS, MIN_PLAUSIBLE_BPS, PERSISTENT_EXTEND_TO, PERSISTENT_THRESHOLD,
-    UPGRADE_DELAY_LEDGERS,
+    coverage_bps, AssetRecord, Coverage, CoverageCorrelation, CoverageSnapshot, PendingUpgrade,
+    RegistryClient, ReserveReport, Role, SupplySnapshot, Tier, INSTANCE_EXTEND_TO,
+    INSTANCE_THRESHOLD, MAX_PLAUSIBLE_BPS, MIN_PLAUSIBLE_BPS, PERSISTENT_EXTEND_TO,
+    PERSISTENT_THRESHOLD, UPGRADE_DELAY_LEDGERS,
 };
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
@@ -612,6 +612,40 @@ impl CoverageLedger {
     /// The latest frozen coverage snapshot for `sac`, if any.
     pub fn get_snapshot(env: Env, sac: Address) -> Option<CoverageSnapshot> {
         read_persistent(&env, &DataKey::Snapshot(sac))
+    }
+
+    /// Compare the current coverage of two assets. Returns `None` when either
+    /// asset has no coverage at `min_tier`.
+    pub fn coverage_correlation(
+        env: Env,
+        asset_a: Address,
+        asset_b: Address,
+        min_tier: Tier,
+    ) -> Option<CoverageCorrelation> {
+        let coverage_a = Self::coverage(env.clone(), asset_a.clone(), min_tier)?;
+        let coverage_b = Self::coverage(env.clone(), asset_b.clone(), min_tier)?;
+        let reporter_a = best_report(&env, &asset_a, min_tier).map(|report| report.reporter);
+        let reporter_b = best_report(&env, &asset_b, min_tier).map(|report| report.reporter);
+        let shared_reporter = match (reporter_a, reporter_b) {
+            (Some(a), Some(b)) => a == b,
+            _ => false,
+        };
+        let same_issuer = match (
+            read_persistent::<AssetRecord>(&env, &DataKey::Asset(asset_a.clone())),
+            read_persistent::<AssetRecord>(&env, &DataKey::Asset(asset_b.clone())),
+        ) {
+            (Some(a), Some(b)) => a.issuer == b.issuer,
+            _ => false,
+        };
+        Some(CoverageCorrelation {
+            asset_a,
+            asset_b,
+            bps_a: coverage_a.bps,
+            bps_b: coverage_b.bps,
+            delta_bps: coverage_a.bps.abs_diff(coverage_b.bps),
+            same_issuer,
+            shared_reporter,
+        })
     }
 
     pub fn transfer_admin(env: Env, new_admin: Address) {

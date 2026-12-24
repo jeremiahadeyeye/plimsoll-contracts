@@ -138,6 +138,19 @@ pub struct CoverageSnapshot {
     pub timestamp: u64,
 }
 
+/// A read-only comparison of coverage between two assets.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoverageCorrelation {
+    pub asset_a: Address,
+    pub asset_b: Address,
+    pub bps_a: u32,
+    pub bps_b: u32,
+    pub delta_bps: u32,
+    pub same_issuer: bool,
+    pub shared_reporter: bool,
+}
+
 /// One holder's balance carried by a vault migration.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]

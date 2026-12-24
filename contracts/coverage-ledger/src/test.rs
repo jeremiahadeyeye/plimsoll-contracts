@@ -1755,3 +1755,76 @@ fn a_new_proposal_restarts_the_clock() {
         Err(Ok(LedgerError::UpgradeDelayNotElapsed.into()))
     );
 }
+
+// ---- coverage correlation -------------------------------------------------
+
+fn add_asset(f: &Fixture) -> Address {
+    let handle = f
+        .env
+        .register_stellar_asset_contract_v2(Address::generate(&f.env));
+    let sac = handle.address();
+    f.ledger.list_asset(&sac);
+    sac
+}
+
+#[test]
+fn coverage_correlation_reports_bps_delta_and_shared_reporter() {
+    let f = listed();
+    let second = add_asset(&f);
+    supply(&f, 100 * UNIT);
+    post(&f, &f.auditor, 90 * UNIT, T0);
+    f.ledger
+        .post_supply(&f.poster, &second, &(100 * UNIT), &990, &hash(&f.env, 1));
+    f.ledger.post_reserve(
+        &f.auditor,
+        &second,
+        &(80 * UNIT),
+        &T0,
+        &hash(&f.env, 4),
+        &uri(&f.env),
+    );
+
+    let correlation = f
+        .ledger
+        .coverage_correlation(&f.sac, &second, &Tier::AuditorSigned)
+        .unwrap();
+    assert_eq!(correlation.asset_a, f.sac);
+    assert_eq!(correlation.asset_b, second);
+    assert_eq!(correlation.bps_a, 9_000);
+    assert_eq!(correlation.bps_b, 8_000);
+    assert_eq!(correlation.delta_bps, 1_000);
+    assert!(!correlation.same_issuer);
+    assert!(correlation.shared_reporter);
+}
+
+#[test]
+fn coverage_correlation_is_none_when_either_asset_is_uncovered() {
+    let f = listed();
+    let second = add_asset(&f);
+    supply(&f, 100 * UNIT);
+    post(&f, &f.auditor, 90 * UNIT, T0);
+
+    assert_eq!(
+        f.ledger
+            .coverage_correlation(&f.sac, &second, &Tier::AuditorSigned),
+        None
+    );
+    assert_eq!(
+        f.ledger
+            .coverage_correlation(&second, &f.sac, &Tier::AuditorSigned),
+        None
+    );
+    assert_eq!(
+        f.ledger
+            .coverage_correlation(&f.sac, &f.sac, &Tier::AuditorSigned),
+        Some(CoverageCorrelation {
+            asset_a: f.sac.clone(),
+            asset_b: f.sac.clone(),
+            bps_a: 9_000,
+            bps_b: 9_000,
+            delta_bps: 0,
+            same_issuer: true,
+            shared_reporter: true,
+        })
+    );
+}
