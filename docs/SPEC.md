@@ -54,7 +54,8 @@ it exists to show the integration in about 100 lines.
 | `CoverageSnapshot` | struct | `sac: Address`, `min_tier: Tier`, `coverage: Coverage`, `ledger: u32`, `timestamp: u64` |
 | `CoverageCorrelation` | struct | `asset_a: Address`, `asset_b: Address`, `bps_a: u32`, `bps_b: u32`, `delta_bps: u32`, `same_issuer: bool`, `shared_reporter: bool` |
 | `VaultBalance` | struct | `holder: Address`, `amount: i128` |
-| `VaultMigration` | struct | `from: Address`, `ledger: Address`, `asset: Address`, `min_bps: u32`, `max_age: u64`, `min_tier: Tier`, `balances: Vec<VaultBalance>` |
+| `LockedBalance` | struct | `holder: Address`, `amount: i128`, `unlock_at: u64` |
+| `VaultMigration` | struct | `from: Address`, `ledger: Address`, `asset: Address`, `min_bps: u32`, `max_age: u64`, `min_tier: Tier`, `balances: Vec<VaultBalance>`, `locked: Vec<LockedBalance>` |
 
 Amounts are in the asset's smallest unit (Stellar classic assets: 7 decimals,
 so `1_0000000` is one unit). No floats anywhere. Coverage is basis points:
@@ -148,6 +149,7 @@ All three contracts use the same TTL policy, defined in `plimsoll-types`:
 | `Config` (instance) | `__constructor`, `deposit`, `withdraw`, `set_min_deposit`, `migrate`, `import_migration` |
 | `MinDeposit` (instance) | `set_min_deposit`, `min_deposit` |
 | `Balance(Address)` (persistent) | `deposit` (write), `withdraw` (write), `migrate`, `import_migration`, `balance` (read) |
+| `Locked(Address)` (persistent) | `deposit_locked` (write), `withdraw` (write), `migrate`, `import_migration`, `locked_balance` / `liquid_balance` / `total_balance` (read) |
 | `MigratedTo` (instance) | `migrate` |
 | `MigratedFrom` (instance) | `import_migration` |
 
@@ -437,8 +439,12 @@ covered. Withdrawals are never blocked.
 | --- | --- | --- | --- | --- |
 | `__constructor(ledger: Address, asset: Address, min_bps: u32, max_age: u64, min_tier: Tier)` | — | — | — | — |
 | `deposit(from: Address, amount: i128)` | from | `i128` new balance | `InvalidAmount`, `BelowMinimumDeposit`, `NotCovered` | `deposited {from} amount` |
-| `withdraw(to: Address, amount: i128)` | to | `i128` new balance | `InvalidAmount`, `InsufficientBalance` | `withdrawn {to} amount` |
-| `balance(of: Address)` | — | `i128` | — | — |
+| `deposit_locked(from: Address, amount: i128, unlock_at: u64)` | from | `i128` total balance | `InvalidAmount`, `BelowMinimumDeposit`, `InvalidMaturity`, `NotCovered` | `reserve_locked {from} amount, unlock_at` |
+| `withdraw(to: Address, amount: i128)` | to | `i128` new balance | `InvalidAmount`, `InsufficientBalance` | `reserve_matured {to} amount`, `withdrawn {to} amount` |
+| `balance(of: Address)` | — | `i128` liquid balance | — | — |
+| `liquid_balance(of: Address)` | — | `i128` | — | — |
+| `locked_balance(of: Address)` | — | `i128` | — | — |
+| `total_balance(of: Address)` | — | `i128` | — | — |
 | `config()` | — | `VaultConfig` | — | — |
 | `can_deposit()` | — | `bool` | — | — |
 | `set_min_deposit(min_deposit: i128)` | ledger admin | `()` | `InvalidAmount` | `min_deposit_updated` old_min_deposit, new_min_deposit |
@@ -452,6 +458,25 @@ vault-wide minimum deposit amount, defaulting to zero when never set, and
 rejects a negative value with `InvalidAmount`. `deposit` rejects a positive
 amount below the stored minimum with `BelowMinimumDeposit` before it checks
 coverage. `min_deposit()` returns the current value.
+
+**Reserve maturity**
+
+A vault balance has a liquid part, withdrawable at once, and a locked part
+made of one or more `LockedBalance` lots, each with an `unlock_at` timestamp.
+`deposit` adds to the liquid part. `deposit_locked(from, amount, unlock_at)`
+runs the same auth, migration, amount, minimum-deposit and coverage checks as
+`deposit`, then transfers the tokens and records a new locked lot. It rejects
+`unlock_at <= current timestamp` with `InvalidMaturity`, and returns the
+holder's total balance (liquid plus locked).
+
+When a lot's `unlock_at` is reached the lot is liquid. `locked_balance` sums
+only lots whose `unlock_at` is still in the future; `liquid_balance` (and the
+compatibility view `balance`) sums the stored liquid balance plus matured
+lots; `total_balance` is liquid plus locked. Locked funds cannot be withdrawn
+before `unlock_at`: `withdraw` counts only liquid funds, so a larger request
+fails with `InsufficientBalance`. On a successful `withdraw`, any matured lots
+are moved into the liquid balance, `reserve_matured` is emitted for the total
+moved, and then the withdrawal proceeds.
 
 `can_deposit()` makes the same `is_covered(asset, min_bps, max_age,
 min_tier)` call `deposit` makes, with the stored config, and returns its
@@ -473,11 +498,12 @@ deployed vault:
   address whose balance is to move. The old vault sums their stored balances
   and fails with `InvalidMigration` unless that sum equals the vault's token
   balance, so a missing or duplicated holder cannot silently lose funds.
-- `migrate` records `MigratedTo(new_vault)`, clears the listed balances,
-  transfers the summed tokens to `new_vault`, and calls
-  `new_vault.import_migration(old_vault, migration)` with the config and the
-  non-zero balances. The new vault checks the config matches its own, records
-  `MigratedFrom(old_vault)`, and writes the balances.
+- `migrate` records `MigratedTo(new_vault)`, clears the listed balances and
+  locked lots, transfers the summed tokens to `new_vault`, and calls
+  `new_vault.import_migration(old_vault, migration)` with the config, the
+  non-zero liquid balances and the locked lots. The new vault checks the
+  config matches its own, records `MigratedFrom(old_vault)`, and writes the
+  liquid balances and locked lots.
 - After migration the old vault refuses `deposit` and `withdraw` with
   `Migrated` (a second `migrate` also fails with `Migrated`). `balance` on the
   old vault reads zero for the migrated holders. A new vault can import only
@@ -485,7 +511,7 @@ deployed vault:
 
 Errors (`VaultError`): `InvalidAmount = 1`, `NotCovered = 2`,
 `InsufficientBalance = 3`, `Migrated = 4`, `InvalidMigration = 5`,
-`BelowMinimumDeposit = 6`. Causes and remedies, and the asset-contract
+`BelowMinimumDeposit = 6`, `InvalidMaturity = 7`. Causes and remedies, and the asset-contract
 errors a vault call can surface:
 [ERRORS.md](ERRORS.md#vaulterror).
 

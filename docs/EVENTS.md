@@ -276,6 +276,29 @@ Testnet:
 Withdrawal is not gated on coverage: a depositor can always leave. No testnet
 example yet.
 
+### `reserve_locked`
+
+| | Name | Type |
+| --- | --- | --- |
+| topic 0 | `reserve_locked` | `Symbol` |
+| topic 1 | `from` | `Address` |
+| data | `amount` | `i128` |
+| data | `unlock_at` | `u64` |
+
+Raised by `deposit_locked` after the tokens move into the vault and a new
+locked reserve lot is recorded for the depositor.
+
+### `reserve_matured`
+
+| | Name | Type |
+| --- | --- | --- |
+| topic 0 | `reserve_matured` | `Symbol` |
+| topic 1 | `holder` | `Address` |
+| data | `amount` | `i128` |
+
+Raised by `withdraw` when matured locked lots are moved into the holder's
+liquid balance. If no lot has matured, no event is emitted.
+
 ### `min_deposit_updated`
 
 | | Name | Type |

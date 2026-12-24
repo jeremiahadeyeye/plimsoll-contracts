@@ -54,6 +54,7 @@ codes as literal numbers, so a renumbering fails CI.
 | 4 | `UpgradeDelayNotElapsed` | [`NotSupplyPoster`](#4-notsupplyposter) | [`Migrated`](#4-migrated) |
 | 5 | [`CooldownActive`](#5-cooldownactive) | [`NotReporter`](#5-notreporter) | [`InvalidMigration`](#5-invalidmigration) |
 | 6 | [`InvalidApiKeyHash`](#6-invalidapikeyhash) | [`InvalidAmount`](#6-invalidamount) | [`BelowMinimumDeposit`](#6-belowminimumdeposit) |
+| 7 | | | [`InvalidMaturity`](#7-invalidmaturity) |
 | 7 | | [`FutureLedger`](#7-futureledger) | |
 | 8 | | [`StaleLedger`](#8-staleledger) | |
 | 9 | | [`FutureTimestamp`](#9-futuretimestamp) | |
@@ -313,6 +314,15 @@ users meet most.
   after the ledger admin calls `set_min_deposit` with a positive value.
 - **Remedy:** Deposit at least `min_deposit()` in the asset's smallest unit,
   or have the ledger admin lower the minimum with `set_min_deposit`.
+
+### 7 `InvalidMaturity`
+
+- **Raised by:** `deposit_locked`.
+- **Cause:** `unlock_at` is not in the future relative to the ledger's close
+  time. A lot that is already unlocked would be liquid from the moment it is
+  recorded, so use `deposit` instead.
+- **Remedy:** Pass an `unlock_at` timestamp strictly greater than the current
+  ledger timestamp.
 
 ### 5 `InvalidMigration`
 
