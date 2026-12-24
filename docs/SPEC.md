@@ -52,6 +52,7 @@ it exists to show the integration in about 100 lines.
 | `Coverage` | struct | `bps: u32`, `supply: i128`, `reserves: i128`, `tier: Tier`, `supply_ledger: u32`, `supply_timestamp: u64`, `report_as_of: u64` |
 | `PendingUpgrade` | struct | `wasm_hash: BytesN<32>`, `executable_at_ledger: u32` |
 | `CoverageSnapshot` | struct | `sac: Address`, `min_tier: Tier`, `coverage: Coverage`, `ledger: u32`, `timestamp: u64` |
+| `CoverageCorrelation` | struct | `asset_a: Address`, `asset_b: Address`, `bps_a: u32`, `bps_b: u32`, `delta_bps: u32`, `same_issuer: bool`, `shared_reporter: bool` |
 | `VaultBalance` | struct | `holder: Address`, `amount: i128` |
 | `VaultMigration` | struct | `from: Address`, `ledger: Address`, `asset: Address`, `min_bps: u32`, `max_age: u64`, `min_tier: Tier`, `balances: Vec<VaultBalance>` |
 
@@ -284,6 +285,7 @@ data layouts, with real testnet examples, are in [EVENTS.md](EVENTS.md).
 | `is_covered(sac, min_bps: u32, max_age: u64, min_tier: Tier)` | — | `bool` | — | — |
 | `snapshot_coverage(sac, min_tier: Tier)` | none (permissionless) | `CoverageSnapshot` | `AssetNotListed`, `NoCoverage` | `coverage_snapshotted {sac} min_tier, coverage, ledger, timestamp` |
 | `get_snapshot(sac)` | — | `Option<CoverageSnapshot>` | — | — |
+| `coverage_correlation(asset_a, asset_b, min_tier: Tier)` | — | `Option<CoverageCorrelation>` | — | — |
 | `registry()` / `admin()` | — | `Address` | — | — |
 | `transfer_admin(new_admin)` | admin and new_admin | `()` | — | `admin_transferred` |
 | `propose_upgrade(wasm_hash: BytesN<32>)` | admin | `()` | — | `upgrade_proposed {wasm_hash} executable_at_ledger` |
@@ -339,6 +341,12 @@ Rules:
   event; the event series is the history. Only a listed asset with a current
   coverage view can be snapshotted; a missing supply snapshot or report fails
   with `NoCoverage`.
+- `coverage_correlation(asset_a, asset_b, min_tier)` is a read-only view over
+  two assets. It returns `None` when either asset has no coverage at `min_tier`.
+  Otherwise it returns both coverage values in `bps_a` / `bps_b`, their
+  absolute difference in `delta_bps`, whether both assets share the same
+  issuer, and whether the report that currently wins for each asset was signed
+  by the same reporting address (the issuer account counts as a reporter).
 
 Errors (`LedgerError`): `NotAStellarAsset = 1`, `AlreadyListed = 2`,
 `AssetNotListed = 3`, `NotSupplyPoster = 4`, `NotReporter = 5`,
