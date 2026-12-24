@@ -198,6 +198,7 @@ Decides who may speak. Holds no money.
 | `Admin` | instance | `Address` |
 | `Reporter(Address)` | persistent, TTL extended on write and read | `ReporterInfo` |
 | `Revoked(Address)` | persistent, TTL extended on write and read | `u32`: the ledger sequence when the address was revoked |
+| `ApiKeyHash(Address)` | persistent, TTL extended on write and read | `BytesN<32>`: SHA-256 of an optional API key for automated posting |
 | `PendingUpgrade` | instance | `PendingUpgrade` |
 
 **Functions**
@@ -210,13 +211,31 @@ Decides who may speak. Holds no money.
 | `revoke(reporter: Address)` | admin | `()` | `ReporterNotFound` | `reporter_revoked {reporter}` |
 | `role_of(reporter: Address)` | — | `Option<Role>` | — | — |
 | `get_reporter(reporter: Address)` | — | `Option<ReporterInfo>` | — | — |
+| `set_reporter_api_key(reporter: Address, api_key_hash: BytesN<32>)` | admin | `()` | `ReporterNotFound`, `InvalidApiKeyHash` | `reporter_api_key_set {reporter} api_key_hash` |
+| `clear_reporter_api_key(reporter: Address)` | admin | `()` | `ReporterNotFound` | `reporter_api_key_cleared {reporter}` |
+| `reporter_api_key_hash(reporter: Address)` | — | `Option<BytesN<32>>` | — | — |
+| `verify_reporter_api_key(reporter: Address, api_key: Bytes)` | — | `bool` | — | — |
 | `transfer_admin(new_admin: Address)` | admin and new_admin | `()` | — | `admin_transferred {new_admin}` |
 | `propose_upgrade(wasm_hash: BytesN<32>)` | admin | `()` | — | `upgrade_proposed {wasm_hash} executable_at_ledger` |
 | `execute_upgrade()` | admin | `()` | `UpgradeNotProposed`, `UpgradeDelayNotElapsed` | `upgrade_executed {wasm_hash}` |
 | `cancel_upgrade()` | admin | `()` | `UpgradeNotProposed` | `upgrade_cancelled {wasm_hash}` |
 | `pending_upgrade()` | — | `Option<PendingUpgrade>` | — | — |
 
-Errors (`RegistryError`): `ReporterNotFound = 1`, `InvalidName = 2`, `UpgradeNotProposed = 3`, `UpgradeDelayNotElapsed = 4`, `CooldownActive = 5`.
+Rules:
+
+- An API key hash is optional and belongs to a registered reporter. Setting one
+  requires the reporter to exist and the hash to be non-zero. Setting a new
+  hash replaces the old one. Clearing removes it; clearing an absent hash is a
+  no-op. Removing a reporter with `revoke` leaves the hash entry behind until
+  the address is registered again, and the next `set_reporter_api_key`
+  replaces it.
+- `verify_reporter_api_key(reporter, api_key)` computes SHA-256 over the
+  supplied `api_key` bytes and compares it with the stored hash. It returns
+  `false` when the reporter has no hash, so callers cannot tell a missing key
+  apart from a wrong one. The key bytes never appear on chain; only the hash
+  is stored.
+
+Errors (`RegistryError`): `ReporterNotFound = 1`, `InvalidName = 2`, `UpgradeNotProposed = 3`, `UpgradeDelayNotElapsed = 4`, `CooldownActive = 5`, `InvalidApiKeyHash = 6`.
 Causes and remedies: [ERRORS.md](ERRORS.md#registryerror).
 
 ## coverage-ledger

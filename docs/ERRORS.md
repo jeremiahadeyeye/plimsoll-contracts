@@ -53,7 +53,7 @@ codes as literal numbers, so a renumbering fails CI.
 | 3 | `UpgradeNotProposed` | [`AssetNotListed`](#3-assetnotlisted) | [`InsufficientBalance`](#3-insufficientbalance) |
 | 4 | `UpgradeDelayNotElapsed` | [`NotSupplyPoster`](#4-notsupplyposter) | [`Migrated`](#4-migrated) |
 | 5 | [`CooldownActive`](#5-cooldownactive) | [`NotReporter`](#5-notreporter) | [`InvalidMigration`](#5-invalidmigration) |
-| 6 | | [`InvalidAmount`](#6-invalidamount) | |
+| 6 | [`InvalidApiKeyHash`](#6-invalidapikeyhash) | [`InvalidAmount`](#6-invalidamount) | |
 | 7 | | [`FutureLedger`](#7-futureledger) | |
 | 8 | | [`StaleLedger`](#8-staleledger) | |
 | 9 | | [`FutureTimestamp`](#9-futuretimestamp) | |
@@ -96,6 +96,15 @@ so these errors reach maintainers rather than end users.
 - **Remedy:** Wait until the cooldown has elapsed, then register the address
   again. Read the current ledger sequence and compare it with the ledger at
   which the `reporter_revoked` event was emitted.
+
+### 6 `InvalidApiKeyHash`
+
+- **Raised by:** `set_reporter_api_key(reporter, api_key_hash)`.
+- **Cause:** `api_key_hash` is all zeros. A zero hash is what a caller sends
+  when it forgot to compute the hash, and it would let anyone who submits 32
+  zero bytes pass verification.
+- **Remedy:** Compute SHA-256 over the API key bytes and pass the 32-byte
+  digest. To remove a key, call `clear_reporter_api_key` instead.
 
 ## LedgerError
 

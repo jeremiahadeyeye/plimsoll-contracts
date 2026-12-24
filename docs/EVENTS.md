@@ -210,6 +210,28 @@ treat the reporter's reports as inactive from this event until a later
 `reporter_set` gives the role back. The indexer leaves the history in place. No
 testnet example: nothing has been revoked on the demo deployment.
 
+### `reporter_api_key_set`
+
+| | Name | Type |
+| --- | --- | --- |
+| topic 0 | `reporter_api_key_set` | `Symbol` |
+| topic 1 | `reporter` | `Address` (account) |
+| data | `api_key_hash` | `BytesN<32>` |
+
+Raised by `set_reporter_api_key` after the admin stores or replaces the hash
+of a reporter's optional API key. Only the hash is on chain; the key itself is
+never published.
+
+### `reporter_api_key_cleared`
+
+| | Name | Type |
+| --- | --- | --- |
+| topic 0 | `reporter_api_key_cleared` | `Symbol` |
+| topic 1 | `reporter` | `Address` (account) |
+
+No data map. Raised by `clear_reporter_api_key` after the admin removes the
+hash. Verification returns `false` from then on.
+
 ### `admin_transferred`
 
 Same layout as the coverage ledger's, above. The two are distinct events on
