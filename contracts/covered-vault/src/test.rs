@@ -380,3 +380,45 @@ fn destination_vault_imports_only_once() {
         Err(Ok(VaultError::Migrated.into()))
     );
 }
+
+// ---- configurable minimum deposit -----------------------------------------
+
+#[test]
+fn min_deposit_defaults_to_zero() {
+    let f = setup();
+    assert_eq!(f.vault.min_deposit(), 0);
+}
+
+#[test]
+fn set_min_deposit_blocks_smaller_deposits_and_allows_equal_ones() {
+    let f = setup();
+    report(&f, 1_000 * UNIT, 1_000 * UNIT);
+    assert_eq!(f.vault.min_deposit(), 0);
+    f.vault.set_min_deposit(&(10 * UNIT));
+    assert_eq!(f.vault.min_deposit(), 10 * UNIT);
+
+    let res = f.vault.try_deposit(&f.user, &(5 * UNIT));
+    assert_eq!(res, Err(Ok(VaultError::BelowMinimumDeposit.into())));
+    assert_eq!(f.vault.balance(&f.user), 0);
+
+    let bal = f.vault.deposit(&f.user, &(10 * UNIT));
+    assert_eq!(bal, 10 * UNIT);
+    assert_eq!(f.token.balance(&f.vault.address), 10 * UNIT);
+}
+
+#[test]
+fn set_min_deposit_rejects_negative_amount() {
+    let f = setup();
+    let res = f.vault.try_set_min_deposit(&-1);
+    assert_eq!(res, Err(Ok(VaultError::InvalidAmount.into())));
+    assert_eq!(f.vault.min_deposit(), 0);
+}
+
+#[test]
+fn set_min_deposit_without_ledger_admin_auth_fails() {
+    let f = setup();
+    f.env.mock_auths(&[]);
+    let res = f.vault.try_set_min_deposit(&(10 * UNIT));
+    assert!(res.is_err());
+    assert_eq!(f.vault.min_deposit(), 0);
+}

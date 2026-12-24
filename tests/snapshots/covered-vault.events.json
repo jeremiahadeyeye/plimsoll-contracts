@@ -2,6 +2,16 @@
   "contract": "covered-vault",
   "events": [
     {
+      "name": "min_deposit_updated",
+      "topics": [
+        "min_deposit_updated"
+      ],
+      "data": {
+        "new_min_deposit": 50000000,
+        "old_min_deposit": 0
+      }
+    },
+    {
       "name": "deposited",
       "topics": [
         "deposited",

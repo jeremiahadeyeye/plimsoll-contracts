@@ -413,6 +413,9 @@ fn covered_vault_event_schema_matches_the_snapshot() {
 
     let mut events: std::vec::Vec<EventRecord> = std::vec::Vec::new();
 
+    vault.set_min_deposit(&(5 * UNIT));
+    events.extend(take(&f.env, &vault_id));
+
     vault.deposit(&user, &(40 * UNIT));
     events.extend(take(&f.env, &vault_id));
 
@@ -420,7 +423,7 @@ fn covered_vault_event_schema_matches_the_snapshot() {
     events.extend(take(&f.env, &vault_id));
 
     let names: std::vec::Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
-    for expected in ["deposited", "withdrawn"] {
+    for expected in ["min_deposit_updated", "deposited", "withdrawn"] {
         assert!(
             names.contains(&expected),
             "the harness did not emit {expected}; events: {names:?}"

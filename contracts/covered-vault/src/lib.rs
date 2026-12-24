@@ -29,6 +29,7 @@ enum DataKey {
     MigratedTo,
     MigratedFrom,
     Balance(Address),
+    MinDeposit,
 }
 
 #[contracterror]
@@ -40,6 +41,7 @@ pub enum VaultError {
     InsufficientBalance = 3,
     Migrated = 4,
     InvalidMigration = 5,
+    BelowMinimumDeposit = 6,
 }
 
 #[contractevent]
@@ -56,6 +58,13 @@ pub struct Withdrawn {
     #[topic]
     pub to: Address,
     pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MinDepositUpdated {
+    pub old_min_deposit: i128,
+    pub new_min_deposit: i128,
 }
 
 #[contractevent]
@@ -155,6 +164,9 @@ impl CoveredVault {
         if amount <= 0 {
             panic_with_error!(&env, VaultError::InvalidAmount);
         }
+        if amount < Self::min_deposit(env.clone()) {
+            panic_with_error!(&env, VaultError::BelowMinimumDeposit);
+        }
         let cfg = config(&env);
         if !is_open(&env, &cfg) {
             panic_with_error!(&env, VaultError::NotCovered);
@@ -215,6 +227,38 @@ impl CoveredVault {
     /// Whether a positive deposit would pass the coverage gate right now.
     pub fn can_deposit(env: Env) -> bool {
         is_open(&env, &config(&env))
+    }
+
+    /// Set the smallest positive deposit the vault accepts. Authorised by the
+    /// admin of the coverage ledger in the vault's config.
+    pub fn set_min_deposit(env: Env, min_deposit: i128) {
+        let cfg = config(&env);
+        CoverageLedgerClient::new(&env, &cfg.ledger)
+            .admin()
+            .require_auth();
+        if min_deposit < 0 {
+            panic_with_error!(&env, VaultError::InvalidAmount);
+        }
+        let old_min_deposit = Self::min_deposit(env.clone());
+        env.storage()
+            .instance()
+            .set(&DataKey::MinDeposit, &min_deposit);
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_EXTEND_TO);
+        MinDepositUpdated {
+            old_min_deposit,
+            new_min_deposit: min_deposit,
+        }
+        .publish(&env);
+    }
+
+    /// The smallest positive deposit the vault accepts; zero when unset.
+    pub fn min_deposit(env: Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MinDeposit)
+            .unwrap_or(0)
     }
 
     /// Move all accounting and tokens for `holders` to a newly deployed vault.
