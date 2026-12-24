@@ -351,3 +351,30 @@ fn verify_reporter_api_key_is_false_when_no_hash_is_set() {
     client.set_reporter(&who, &Role::Auditor, &String::from_str(&env, "a"));
     assert!(!client.verify_reporter_api_key(&who, &Bytes::from_slice(&env, b"key")));
 }
+
+// ---- upgrade error paths --------------------------------------------------
+
+#[test]
+fn execute_upgrade_without_a_proposal_fails() {
+    let (_env, _admin, client) = setup();
+    assert_eq!(
+        client.try_execute_upgrade(),
+        Err(Ok(RegistryError::UpgradeNotProposed.into()))
+    );
+    assert_eq!(
+        client.try_cancel_upgrade(),
+        Err(Ok(RegistryError::UpgradeNotProposed.into()))
+    );
+}
+
+#[test]
+fn execute_upgrade_before_the_delay_fails() {
+    let (env, _admin, client) = setup();
+    let hash = upload_upgrade_fixture(&env);
+    client.propose_upgrade(&hash);
+    assert_eq!(
+        client.try_execute_upgrade(),
+        Err(Ok(RegistryError::UpgradeDelayNotElapsed.into()))
+    );
+    assert!(client.pending_upgrade().is_some());
+}
