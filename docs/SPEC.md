@@ -145,7 +145,8 @@ All three contracts use the same TTL policy, defined in `plimsoll-types`:
 
 | Entry | Extended by |
 | --- | --- |
-| `Config` (instance) | `__constructor`, `deposit`, `withdraw`, `migrate`, `import_migration` |
+| `Config` (instance) | `__constructor`, `deposit`, `withdraw`, `set_min_deposit`, `migrate`, `import_migration` |
+| `MinDeposit` (instance) | `set_min_deposit`, `min_deposit` |
 | `Balance(Address)` (persistent) | `deposit` (write), `withdraw` (write), `migrate`, `import_migration`, `balance` (read) |
 | `MigratedTo` (instance) | `migrate` |
 | `MigratedFrom` (instance) | `import_migration` |
@@ -435,13 +436,22 @@ covered. Withdrawals are never blocked.
 | Function | Auth | Returns | Errors | Event |
 | --- | --- | --- | --- | --- |
 | `__constructor(ledger: Address, asset: Address, min_bps: u32, max_age: u64, min_tier: Tier)` | — | — | — | — |
-| `deposit(from: Address, amount: i128)` | from | `i128` new balance | `InvalidAmount`, `NotCovered` | `deposited {from} amount` |
+| `deposit(from: Address, amount: i128)` | from | `i128` new balance | `InvalidAmount`, `BelowMinimumDeposit`, `NotCovered` | `deposited {from} amount` |
 | `withdraw(to: Address, amount: i128)` | to | `i128` new balance | `InvalidAmount`, `InsufficientBalance` | `withdrawn {to} amount` |
 | `balance(of: Address)` | — | `i128` | — | — |
 | `config()` | — | `VaultConfig` | — | — |
 | `can_deposit()` | — | `bool` | — | — |
+| `set_min_deposit(min_deposit: i128)` | ledger admin | `()` | `InvalidAmount` | `min_deposit_updated` old_min_deposit, new_min_deposit |
+| `min_deposit()` | — | `i128` | — | — |
 | `migrate(new_vault: Address, holders: Vec<Address>)` | ledger admin | `()` | `Migrated`, `InvalidMigration` | `vault_migrated {new_vault} total, accounts` |
 | `import_migration(from_vault: Address, migration: VaultMigration)` | ledger admin and from_vault | `()` | `Migrated`, `InvalidMigration` | `migration_imported {from_vault} total, accounts` |
+
+`set_min_deposit(min_deposit)` is authorised by the admin of the coverage
+ledger in the vault's config, the same authority `migrate` uses. It stores a
+vault-wide minimum deposit amount, defaulting to zero when never set, and
+rejects a negative value with `InvalidAmount`. `deposit` rejects a positive
+amount below the stored minimum with `BelowMinimumDeposit` before it checks
+coverage. `min_deposit()` returns the current value.
 
 `can_deposit()` makes the same `is_covered(asset, min_bps, max_age,
 min_tier)` call `deposit` makes, with the stored config, and returns its
@@ -474,8 +484,9 @@ deployed vault:
   once. Users continue on the new vault address.
 
 Errors (`VaultError`): `InvalidAmount = 1`, `NotCovered = 2`,
-`InsufficientBalance = 3`, `Migrated = 4`, `InvalidMigration = 5`.
-Causes and remedies, and the asset-contract errors a vault call can surface:
+`InsufficientBalance = 3`, `Migrated = 4`, `InvalidMigration = 5`,
+`BelowMinimumDeposit = 6`. Causes and remedies, and the asset-contract
+errors a vault call can surface:
 [ERRORS.md](ERRORS.md#vaulterror).
 
 ## User flow → function map

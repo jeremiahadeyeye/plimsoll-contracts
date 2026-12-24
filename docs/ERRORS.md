@@ -53,7 +53,7 @@ codes as literal numbers, so a renumbering fails CI.
 | 3 | `UpgradeNotProposed` | [`AssetNotListed`](#3-assetnotlisted) | [`InsufficientBalance`](#3-insufficientbalance) |
 | 4 | `UpgradeDelayNotElapsed` | [`NotSupplyPoster`](#4-notsupplyposter) | [`Migrated`](#4-migrated) |
 | 5 | [`CooldownActive`](#5-cooldownactive) | [`NotReporter`](#5-notreporter) | [`InvalidMigration`](#5-invalidmigration) |
-| 6 | [`InvalidApiKeyHash`](#6-invalidapikeyhash) | [`InvalidAmount`](#6-invalidamount) | |
+| 6 | [`InvalidApiKeyHash`](#6-invalidapikeyhash) | [`InvalidAmount`](#6-invalidamount) | [`BelowMinimumDeposit`](#6-belowminimumdeposit) |
 | 7 | | [`FutureLedger`](#7-futureledger) | |
 | 8 | | [`StaleLedger`](#8-staleledger) | |
 | 9 | | [`FutureTimestamp`](#9-futuretimestamp) | |
@@ -304,6 +304,15 @@ users meet most.
 - **Remedy:** For the old vault, use the new vault address recorded in the
   `vault_migrated` event. For a destination vault, deploy a fresh vault; one
   vault imports at most once.
+
+### 6 `BelowMinimumDeposit`
+
+- **Raised by:** `deposit` (and `deposit_locked`).
+- **Cause:** `amount` is positive but smaller than the vault's stored
+  `min_deposit()`. The default minimum is zero, so this error only appears
+  after the ledger admin calls `set_min_deposit` with a positive value.
+- **Remedy:** Deposit at least `min_deposit()` in the asset's smallest unit,
+  or have the ledger admin lower the minimum with `set_min_deposit`.
 
 ### 5 `InvalidMigration`
 

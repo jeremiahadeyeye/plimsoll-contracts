@@ -276,6 +276,17 @@ Testnet:
 Withdrawal is not gated on coverage: a depositor can always leave. No testnet
 example yet.
 
+### `min_deposit_updated`
+
+| | Name | Type |
+| --- | --- | --- |
+| topic 0 | `min_deposit_updated` | `Symbol` |
+| data | `old_min_deposit` | `i128` |
+| data | `new_min_deposit` | `i128` |
+
+Raised by `set_min_deposit` after the ledger admin changes the minimum
+positive deposit the vault accepts.
+
 ### `vault_migrated`
 
 | | Name | Type |
