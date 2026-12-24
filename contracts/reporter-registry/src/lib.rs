@@ -9,7 +9,7 @@ use plimsoll_types::{
 };
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, Address,
-    BytesN, ContractExecutable, Env, String,
+    Bytes, BytesN, ContractExecutable, Env, String,
 };
 
 const MAX_NAME_LEN: u32 = 64;
@@ -21,6 +21,8 @@ enum DataKey {
     Reporter(Address),
     Revoked(Address),
     PendingUpgrade,
+    /// SHA-256 of an optional API key for automated posting.
+    ApiKeyHash(Address),
 }
 
 #[contracterror]
@@ -32,6 +34,7 @@ pub enum RegistryError {
     UpgradeNotProposed = 3,
     UpgradeDelayNotElapsed = 4,
     CooldownActive = 5,
+    InvalidApiKeyHash = 6,
 }
 
 #[contractevent]
@@ -46,6 +49,21 @@ pub struct ReporterSet {
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReporterRevoked {
+    #[topic]
+    pub reporter: Address,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReporterApiKeySet {
+    #[topic]
+    pub reporter: Address,
+    pub api_key_hash: BytesN<32>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReporterApiKeyCleared {
     #[topic]
     pub reporter: Address,
 }
@@ -187,6 +205,74 @@ impl ReporterRegistry {
                 .extend_ttl(&key, PERSISTENT_THRESHOLD, PERSISTENT_EXTEND_TO);
         }
         info
+    }
+
+    /// Store or replace the SHA-256 hash of a reporter's optional API key.
+    pub fn set_reporter_api_key(env: Env, reporter: Address, api_key_hash: BytesN<32>) {
+        admin(&env).require_auth();
+        let reporter_key = DataKey::Reporter(reporter.clone());
+        if !env.storage().persistent().has(&reporter_key) {
+            panic_with_error!(&env, RegistryError::ReporterNotFound);
+        }
+        env.storage().persistent().extend_ttl(
+            &reporter_key,
+            PERSISTENT_THRESHOLD,
+            PERSISTENT_EXTEND_TO,
+        );
+        if api_key_hash == BytesN::from_array(&env, &[0u8; 32]) {
+            panic_with_error!(&env, RegistryError::InvalidApiKeyHash);
+        }
+        let key = DataKey::ApiKeyHash(reporter.clone());
+        env.storage().persistent().set(&key, &api_key_hash);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_THRESHOLD, PERSISTENT_EXTEND_TO);
+        bump_instance(&env);
+        ReporterApiKeySet {
+            reporter,
+            api_key_hash,
+        }
+        .publish(&env);
+    }
+
+    /// Remove a reporter's API key hash. Clearing an absent hash is a no-op.
+    pub fn clear_reporter_api_key(env: Env, reporter: Address) {
+        admin(&env).require_auth();
+        let reporter_key = DataKey::Reporter(reporter.clone());
+        if !env.storage().persistent().has(&reporter_key) {
+            panic_with_error!(&env, RegistryError::ReporterNotFound);
+        }
+        env.storage().persistent().extend_ttl(
+            &reporter_key,
+            PERSISTENT_THRESHOLD,
+            PERSISTENT_EXTEND_TO,
+        );
+        env.storage()
+            .persistent()
+            .remove(&DataKey::ApiKeyHash(reporter.clone()));
+        bump_instance(&env);
+        ReporterApiKeyCleared { reporter }.publish(&env);
+    }
+
+    /// The stored API key hash for `reporter`, if one is set.
+    pub fn reporter_api_key_hash(env: Env, reporter: Address) -> Option<BytesN<32>> {
+        let key = DataKey::ApiKeyHash(reporter);
+        let hash = env.storage().persistent().get::<_, BytesN<32>>(&key);
+        if hash.is_some() {
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, PERSISTENT_THRESHOLD, PERSISTENT_EXTEND_TO);
+        }
+        hash
+    }
+
+    /// True when SHA-256 of `api_key` equals the reporter's stored hash.
+    /// Returns false when the reporter has no hash set.
+    pub fn verify_reporter_api_key(env: Env, reporter: Address, api_key: Bytes) -> bool {
+        match Self::reporter_api_key_hash(env.clone(), reporter) {
+            Some(stored) => env.crypto().sha256(&api_key).to_bytes() == stored,
+            None => false,
+        }
     }
 
     pub fn transfer_admin(env: Env, new_admin: Address) {

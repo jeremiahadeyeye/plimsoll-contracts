@@ -261,3 +261,93 @@ fn transfer_admin_without_new_admin_auth_fails() {
     assert!(res.is_err());
     assert_eq!(client.admin(), admin);
 }
+
+// ---- reporter API key hash ------------------------------------------------
+
+fn api_key_hash(env: &Env, key: &Bytes) -> BytesN<32> {
+    env.crypto().sha256(key).to_bytes()
+}
+
+#[test]
+fn set_reporter_api_key_stores_hash_and_verifies() {
+    let (env, _admin, client) = setup();
+    let who = Address::generate(&env);
+    client.set_reporter(&who, &Role::Auditor, &String::from_str(&env, "a"));
+    let key = Bytes::from_slice(&env, b"automated-poster-key");
+    let hash = api_key_hash(&env, &key);
+    client.set_reporter_api_key(&who, &hash);
+
+    assert_eq!(client.reporter_api_key_hash(&who), Some(hash.clone()));
+    assert!(client.verify_reporter_api_key(&who, &key));
+    assert!(!client.verify_reporter_api_key(&who, &Bytes::from_slice(&env, b"wrong-key")));
+}
+
+#[test]
+fn set_reporter_api_key_replaces_the_previous_hash() {
+    let (env, _admin, client) = setup();
+    let who = Address::generate(&env);
+    client.set_reporter(&who, &Role::Auditor, &String::from_str(&env, "a"));
+    let first = Bytes::from_slice(&env, b"first-key");
+    let second = Bytes::from_slice(&env, b"second-key");
+    client.set_reporter_api_key(&who, &api_key_hash(&env, &first));
+    client.set_reporter_api_key(&who, &api_key_hash(&env, &second));
+
+    assert!(!client.verify_reporter_api_key(&who, &first));
+    assert!(client.verify_reporter_api_key(&who, &second));
+}
+
+#[test]
+fn set_reporter_api_key_for_unknown_reporter_fails() {
+    let (env, _admin, client) = setup();
+    let who = Address::generate(&env);
+    let hash = api_key_hash(&env, &Bytes::from_slice(&env, b"key"));
+    assert_eq!(
+        client.try_set_reporter_api_key(&who, &hash),
+        Err(Ok(RegistryError::ReporterNotFound.into()))
+    );
+}
+
+#[test]
+fn set_reporter_api_key_rejects_zero_hash() {
+    let (env, _admin, client) = setup();
+    let who = Address::generate(&env);
+    client.set_reporter(&who, &Role::Auditor, &String::from_str(&env, "a"));
+    let zero = BytesN::from_array(&env, &[0u8; 32]);
+    assert_eq!(
+        client.try_set_reporter_api_key(&who, &zero),
+        Err(Ok(RegistryError::InvalidApiKeyHash.into()))
+    );
+}
+
+#[test]
+fn clear_reporter_api_key_removes_hash() {
+    let (env, _admin, client) = setup();
+    let who = Address::generate(&env);
+    client.set_reporter(&who, &Role::Auditor, &String::from_str(&env, "a"));
+    let key = Bytes::from_slice(&env, b"key");
+    client.set_reporter_api_key(&who, &api_key_hash(&env, &key));
+    client.clear_reporter_api_key(&who);
+
+    assert_eq!(client.reporter_api_key_hash(&who), None);
+    assert!(!client.verify_reporter_api_key(&who, &key));
+    // Clearing again is a no-op, not an error.
+    client.clear_reporter_api_key(&who);
+}
+
+#[test]
+fn clear_reporter_api_key_for_unknown_reporter_fails() {
+    let (env, _admin, client) = setup();
+    let who = Address::generate(&env);
+    assert_eq!(
+        client.try_clear_reporter_api_key(&who),
+        Err(Ok(RegistryError::ReporterNotFound.into()))
+    );
+}
+
+#[test]
+fn verify_reporter_api_key_is_false_when_no_hash_is_set() {
+    let (env, _admin, client) = setup();
+    let who = Address::generate(&env);
+    client.set_reporter(&who, &Role::Auditor, &String::from_str(&env, "a"));
+    assert!(!client.verify_reporter_api_key(&who, &Bytes::from_slice(&env, b"key")));
+}

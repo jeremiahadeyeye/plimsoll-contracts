@@ -53,6 +53,7 @@ struct Fixture {
     env: Env,
     ledger_id: Address,
     ledger: CoverageLedgerClient<'static>,
+    registry_id: Address,
     sac: Address,
     issuer: Address,
     poster: Address,
@@ -102,6 +103,7 @@ fn setup() -> Fixture {
         env,
         ledger_id,
         ledger,
+        registry_id,
         sac,
         issuer,
         poster,
@@ -428,5 +430,52 @@ fn covered_vault_event_schema_matches_the_snapshot() {
     assert_snapshot(
         "covered-vault.events.json",
         &render_snapshot("covered-vault", &events),
+    );
+}
+
+#[test]
+fn reporter_registry_event_schema_matches_the_snapshot() {
+    let f = setup();
+    let registry = ReporterRegistryClient::new(&f.env, &f.registry_id);
+    let mut events: std::vec::Vec<EventRecord> = std::vec::Vec::new();
+
+    let who = Address::generate(&f.env);
+    registry.set_reporter(
+        &who,
+        &Role::Auditor,
+        &soroban_sdk::String::from_str(&f.env, "auditor"),
+    );
+    events.extend(take(&f.env, &f.registry_id));
+
+    registry.set_reporter_api_key(&who, &BytesN::from_array(&f.env, &[9; 32]));
+    events.extend(take(&f.env, &f.registry_id));
+
+    registry.clear_reporter_api_key(&who);
+    events.extend(take(&f.env, &f.registry_id));
+
+    registry.revoke(&who);
+    events.extend(take(&f.env, &f.registry_id));
+
+    let next_admin = Address::generate(&f.env);
+    registry.transfer_admin(&next_admin);
+    events.extend(take(&f.env, &f.registry_id));
+
+    let names: std::vec::Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    for expected in [
+        "reporter_set",
+        "reporter_api_key_set",
+        "reporter_api_key_cleared",
+        "reporter_revoked",
+        "admin_transferred",
+    ] {
+        assert!(
+            names.contains(&expected),
+            "the harness did not emit {expected}; events: {names:?}"
+        );
+    }
+
+    assert_snapshot(
+        "reporter-registry.events.json",
+        &render_snapshot("reporter-registry", &events),
     );
 }
