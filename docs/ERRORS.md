@@ -52,9 +52,11 @@ codes as literal numbers, so a renumbering fails CI.
 | 2 | [`InvalidName`](#2-invalidname) | [`AlreadyListed`](#2-alreadylisted) | [`NotCovered`](#2-notcovered) |
 | 3 | `UpgradeNotProposed` | [`AssetNotListed`](#3-assetnotlisted) | [`InsufficientBalance`](#3-insufficientbalance) |
 | 4 | `UpgradeDelayNotElapsed` | [`NotSupplyPoster`](#4-notsupplyposter) | [`Migrated`](#4-migrated) |
-| 5 | [`CooldownActive`](#5-cooldownactive) | [`NotReporter`](#5-notreporter) | [`InvalidMigration`](#5-invalidmigration) |
-| 6 | [`InvalidApiKeyHash`](#6-invalidapikeyhash) | [`InvalidAmount`](#6-invalidamount) | [`BelowMinimumDeposit`](#6-belowminimumdeposit) |
-| 7 | | | [`InvalidMaturity`](#7-invalidmaturity) |
+| 5 | `InvalidMetadata` | [`NotReporter`](#5-notreporter) | [`InvalidMigration`](#5-invalidmigration) |
+| 6 | `InvalidStakeAmount` | [`InvalidAmount`](#6-invalidamount) | [`BelowMinimumDeposit`](#6-belowminimumdeposit) |
+| 7 | `InsufficientStake` | [`FutureLedger`](#7-futureledger) | [`InvalidMaturity`](#7-invalidmaturity) |
+| 8 | `TooManyTags` | [`StaleLedger`](#8-staleledger) | |
+| 9 | `UntrustedLedger` | [`FutureTimestamp`](#9-futuretimestamp) | |
 | 7 | | [`FutureLedger`](#7-futureledger) | |
 | 8 | | [`StaleLedger`](#8-staleledger) | |
 | 9 | | [`FutureTimestamp`](#9-futuretimestamp) | |
@@ -64,7 +66,11 @@ codes as literal numbers, so a renumbering fails CI.
 | 13 | | [`TooManyReporters`](#13-toomanyreporters) | |
 | 14 | | `UpgradeNotProposed` | |
 | 15 | | `UpgradeDelayNotElapsed` | |
-| 16 | | [`NoCoverage`](#16-nocoverage) | |
+| 16 | | `SelfAlias` | |
+| 17 | | `Paused` | |
+| 18 | | `LedgerTooOld` | |
+| 19 | | `NoReportToRetract` | |
+| 20 | | [`NoCoverage`](#20-nocoverage) | |
 
 ## RegistryError
 
@@ -88,7 +94,7 @@ so these errors reach maintainers rather than end users.
   exceed it.
 - **Remedy:** Use a short, non-empty display name of 1 to 64 bytes.
 
-### 5 `CooldownActive`
+### 10 `CooldownActive`
 
 - **Raised by:** `set_reporter(reporter, role, name)`.
 - **Cause:** `reporter` was revoked in the last
@@ -98,7 +104,7 @@ so these errors reach maintainers rather than end users.
   again. Read the current ledger sequence and compare it with the ledger at
   which the `reporter_revoked` event was emitted.
 
-### 6 `InvalidApiKeyHash`
+### 11 `InvalidApiKeyHash`
 
 - **Raised by:** `set_reporter_api_key(reporter, api_key_hash)`.
 - **Cause:** `api_key_hash` is all zeros. A zero hash is what a caller sends
@@ -249,7 +255,7 @@ when several apply the caller sees the first:
   `reporter-registry.revoke`. Their slot is reclaimed by the next
   `post_reserve` at that tier.
 
-### 16 `NoCoverage`
+### 20 `NoCoverage`
 
 - **Raised by:** `snapshot_coverage`.
 - **Cause:** `coverage(sac, min_tier)` returned `None`: there is no supply

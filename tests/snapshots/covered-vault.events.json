@@ -30,6 +30,37 @@
       "data": {
         "amount": 100000000
       }
+    },
+    {
+      "name": "reserve_locked",
+      "topics": [
+        "reserve_locked",
+        "<account>"
+      ],
+      "data": {
+        "amount": 200000000,
+        "unlock_at": 1700086400
+      }
+    },
+    {
+      "name": "reserve_matured",
+      "topics": [
+        "reserve_matured",
+        "<account>"
+      ],
+      "data": {
+        "amount": 200000000
+      }
+    },
+    {
+      "name": "withdrawn",
+      "topics": [
+        "withdrawn",
+        "<account>"
+      ],
+      "data": {
+        "amount": 200000000
+      }
     }
   ]
 }

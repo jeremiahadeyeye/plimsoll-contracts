@@ -290,6 +290,7 @@ fn migration_from(f: &Fixture, balances: Vec<VaultBalance>) -> VaultMigration {
         max_age: cfg.max_age,
         min_tier: cfg.min_tier,
         balances,
+        locked: Vec::new(&f.env),
     }
 }
 
@@ -421,4 +422,127 @@ fn set_min_deposit_without_ledger_admin_auth_fails() {
     let res = f.vault.try_set_min_deposit(&(10 * UNIT));
     assert!(res.is_err());
     assert_eq!(f.vault.min_deposit(), 0);
+}
+
+// ---- reserve maturity tracking --------------------------------------------
+
+#[test]
+fn deposit_locked_separates_liquid_and_locked_balances() {
+    let f = setup();
+    report(&f, 1_000 * UNIT, 1_000 * UNIT);
+    let unlock_at = T0 + DAY;
+    let total = f.vault.deposit_locked(&f.user, &(40 * UNIT), &unlock_at);
+    assert_eq!(total, 40 * UNIT);
+    assert_eq!(f.vault.liquid_balance(&f.user), 0);
+    assert_eq!(f.vault.balance(&f.user), 0);
+    assert_eq!(f.vault.locked_balance(&f.user), 40 * UNIT);
+    assert_eq!(f.vault.total_balance(&f.user), 40 * UNIT);
+    assert_eq!(f.token.balance(&f.vault.address), 40 * UNIT);
+}
+
+#[test]
+fn locked_reserves_cannot_be_withdrawn_before_unlock() {
+    let f = setup();
+    report(&f, 1_000 * UNIT, 1_000 * UNIT);
+    f.vault.deposit_locked(&f.user, &(40 * UNIT), &(T0 + DAY));
+    let res = f.vault.try_withdraw(&f.user, &UNIT);
+    assert_eq!(res, Err(Ok(VaultError::InsufficientBalance.into())));
+    assert_eq!(f.vault.locked_balance(&f.user), 40 * UNIT);
+    assert_eq!(f.token.balance(&f.vault.address), 40 * UNIT);
+}
+
+#[test]
+fn locked_reserves_become_liquid_at_unlock() {
+    let f = setup();
+    report(&f, 1_000 * UNIT, 1_000 * UNIT);
+    f.vault.deposit_locked(&f.user, &(40 * UNIT), &(T0 + DAY));
+    f.env.ledger().set_timestamp(T0 + DAY);
+    assert_eq!(f.vault.locked_balance(&f.user), 0);
+    assert_eq!(f.vault.liquid_balance(&f.user), 40 * UNIT);
+    assert_eq!(f.vault.balance(&f.user), 40 * UNIT);
+    assert_eq!(f.vault.total_balance(&f.user), 40 * UNIT);
+
+    let bal = f.vault.withdraw(&f.user, &(40 * UNIT));
+    assert_eq!(bal, 0);
+    assert_eq!(f.vault.total_balance(&f.user), 0);
+    assert_eq!(f.token.balance(&f.user), 1_000 * UNIT);
+}
+
+#[test]
+fn locked_lots_mature_independently() {
+    let f = setup();
+    report(&f, 1_000 * UNIT, 1_000 * UNIT);
+    f.vault.deposit_locked(&f.user, &(10 * UNIT), &(T0 + 100));
+    f.vault.deposit_locked(&f.user, &(20 * UNIT), &(T0 + 200));
+    assert_eq!(f.vault.locked_balance(&f.user), 30 * UNIT);
+
+    f.env.ledger().set_timestamp(T0 + 100);
+    assert_eq!(f.vault.liquid_balance(&f.user), 10 * UNIT);
+    assert_eq!(f.vault.locked_balance(&f.user), 20 * UNIT);
+    assert_eq!(f.vault.total_balance(&f.user), 30 * UNIT);
+    assert_eq!(f.vault.withdraw(&f.user, &(10 * UNIT)), 0);
+    assert_eq!(f.vault.locked_balance(&f.user), 20 * UNIT);
+    assert_eq!(
+        f.vault.try_withdraw(&f.user, &UNIT),
+        Err(Ok(VaultError::InsufficientBalance.into()))
+    );
+}
+
+#[test]
+fn deposit_locked_rejects_a_non_future_unlock_time() {
+    let f = setup();
+    report(&f, 1_000 * UNIT, 1_000 * UNIT);
+    assert_eq!(
+        f.vault.try_deposit_locked(&f.user, &UNIT, &T0),
+        Err(Ok(VaultError::InvalidMaturity.into()))
+    );
+    assert_eq!(
+        f.vault.try_deposit_locked(&f.user, &UNIT, &(T0 - 1)),
+        Err(Ok(VaultError::InvalidMaturity.into()))
+    );
+    assert_eq!(f.vault.total_balance(&f.user), 0);
+}
+
+#[test]
+fn deposit_locked_applies_amount_minimum_and_coverage_checks() {
+    let f = setup();
+    let unlock_at = T0 + DAY;
+    // No coverage yet: a valid amount is refused by the coverage gate.
+    assert_eq!(
+        f.vault.try_deposit_locked(&f.user, &UNIT, &unlock_at),
+        Err(Ok(VaultError::NotCovered.into()))
+    );
+    report(&f, 1_000 * UNIT, 1_000 * UNIT);
+    assert_eq!(
+        f.vault.try_deposit_locked(&f.user, &0, &unlock_at),
+        Err(Ok(VaultError::InvalidAmount.into()))
+    );
+    f.vault.set_min_deposit(&(10 * UNIT));
+    assert_eq!(
+        f.vault.try_deposit_locked(&f.user, &(5 * UNIT), &unlock_at),
+        Err(Ok(VaultError::BelowMinimumDeposit.into()))
+    );
+    let total = f.vault.deposit_locked(&f.user, &(10 * UNIT), &unlock_at);
+    assert_eq!(total, 10 * UNIT);
+}
+
+#[test]
+fn migration_moves_liquid_and_locked_reserves() {
+    let f = setup();
+    report(&f, 1_000 * UNIT, 1_000 * UNIT);
+    f.vault.deposit(&f.user, &(50 * UNIT));
+    f.vault.deposit_locked(&f.user, &(30 * UNIT), &(T0 + DAY));
+    let new_vault = fresh_vault(&f, 10_000);
+    let holders = Vec::from_array(&f.env, [f.user.clone()]);
+
+    f.vault.migrate(&new_vault.address, &holders);
+
+    assert_eq!(f.vault.total_balance(&f.user), 0);
+    assert_eq!(new_vault.liquid_balance(&f.user), 50 * UNIT);
+    assert_eq!(new_vault.locked_balance(&f.user), 30 * UNIT);
+    assert_eq!(new_vault.total_balance(&f.user), 80 * UNIT);
+    assert_eq!(f.token.balance(&new_vault.address), 80 * UNIT);
+    f.env.ledger().set_timestamp(T0 + DAY);
+    assert_eq!(new_vault.withdraw(&f.user, &(80 * UNIT)), 0);
+    assert_eq!(f.token.balance(&f.user), 1_000 * UNIT);
 }

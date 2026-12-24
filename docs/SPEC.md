@@ -238,7 +238,7 @@ Rules:
   apart from a wrong one. The key bytes never appear on chain; only the hash
   is stored.
 
-Errors (`RegistryError`): `ReporterNotFound = 1`, `InvalidName = 2`, `UpgradeNotProposed = 3`, `UpgradeDelayNotElapsed = 4`, `CooldownActive = 5`, `InvalidApiKeyHash = 6`.
+Errors (`RegistryError`): `ReporterNotFound = 1`, `InvalidName = 2`, `UpgradeNotProposed = 3`, `UpgradeDelayNotElapsed = 4`, `InvalidMetadata = 5`, `InvalidStakeAmount = 6`, `InsufficientStake = 7`, `TooManyTags = 8`, `UntrustedLedger = 9` (5–9 are retained for wire compatibility and no longer raised), `CooldownActive = 10`, `InvalidApiKeyHash = 11`.
 Causes and remedies: [ERRORS.md](ERRORS.md#registryerror).
 
 ## coverage-ledger
@@ -376,7 +376,9 @@ Errors (`LedgerError`): `NotAStellarAsset = 1`, `AlreadyListed = 2`,
 `FutureTimestamp = 9`, `StaleReport = 10`, `InvalidUri = 11`,
 `ImplausibleAmount = 12`, `TooManyReporters = 13`,
 `UpgradeNotProposed = 14`, `UpgradeDelayNotElapsed = 15`,
-`NoCoverage = 16`.
+`SelfAlias = 16`, `Paused = 17`, `LedgerTooOld = 18`,
+`NoReportToRetract = 19` (16–19 are retained for wire compatibility and no
+longer raised), `NoCoverage = 20`.
 Causes, remedies and the order they are checked in: [ERRORS.md](ERRORS.md#ledgererror).
 
 ### Upgrading a v0.1 deployment

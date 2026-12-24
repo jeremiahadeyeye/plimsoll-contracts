@@ -159,6 +159,15 @@ pub struct VaultBalance {
     pub amount: i128,
 }
 
+/// One locked reserve lot carried by a vault migration.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LockedBalance {
+    pub holder: Address,
+    pub amount: i128,
+    pub unlock_at: u64,
+}
+
 /// Everything a destination vault accepts from the vault it replaces.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -170,6 +179,7 @@ pub struct VaultMigration {
     pub max_age: u64,
     pub min_tier: Tier,
     pub balances: Vec<VaultBalance>,
+    pub locked: Vec<LockedBalance>,
 }
 
 /// `ceil(a * b / 10_000)` for non-negative `a` and `b`, or `None` when the

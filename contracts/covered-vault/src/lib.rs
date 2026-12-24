@@ -4,7 +4,7 @@
 #![no_std]
 
 use plimsoll_types::{
-    CoverageLedgerClient, Tier, VaultBalance, VaultMigration, VaultMigrationClient,
+    CoverageLedgerClient, LockedBalance, Tier, VaultBalance, VaultMigration, VaultMigrationClient,
     INSTANCE_EXTEND_TO, INSTANCE_THRESHOLD, PERSISTENT_EXTEND_TO, PERSISTENT_THRESHOLD,
 };
 use soroban_sdk::{
@@ -30,6 +30,7 @@ enum DataKey {
     MigratedFrom,
     Balance(Address),
     MinDeposit,
+    Locked(Address),
 }
 
 #[contracterror]
@@ -42,6 +43,7 @@ pub enum VaultError {
     Migrated = 4,
     InvalidMigration = 5,
     BelowMinimumDeposit = 6,
+    InvalidMaturity = 7,
 }
 
 #[contractevent]
@@ -57,6 +59,23 @@ pub struct Deposited {
 pub struct Withdrawn {
     #[topic]
     pub to: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReserveLocked {
+    #[topic]
+    pub from: Address,
+    pub amount: i128,
+    pub unlock_at: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReserveMatured {
+    #[topic]
+    pub holder: Address,
     pub amount: i128,
 }
 
@@ -128,6 +147,76 @@ fn set_balance(env: &Env, who: &Address, amount: i128) {
         .extend_ttl(&key, PERSISTENT_THRESHOLD, PERSISTENT_EXTEND_TO);
 }
 
+fn read_locked(env: &Env, who: &Address) -> Vec<LockedBalance> {
+    let key = DataKey::Locked(who.clone());
+    let lots = env
+        .storage()
+        .persistent()
+        .get::<_, Vec<LockedBalance>>(&key)
+        .unwrap_or_else(|| Vec::new(env));
+    if !lots.is_empty() {
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, PERSISTENT_THRESHOLD, PERSISTENT_EXTEND_TO);
+    }
+    lots
+}
+
+fn write_locked(env: &Env, who: &Address, lots: &Vec<LockedBalance>) {
+    let key = DataKey::Locked(who.clone());
+    if lots.is_empty() {
+        env.storage().persistent().remove(&key);
+        return;
+    }
+    env.storage().persistent().set(&key, lots);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, PERSISTENT_THRESHOLD, PERSISTENT_EXTEND_TO);
+}
+
+/// Sum the mature and still-locked lots for `who` at the current timestamp.
+fn locked_breakdown(env: &Env, who: &Address) -> (i128, i128) {
+    let now = env.ledger().timestamp();
+    let mut matured: i128 = 0;
+    let mut locked: i128 = 0;
+    for lot in read_locked(env, who).iter() {
+        if lot.unlock_at <= now {
+            matured = matured
+                .checked_add(lot.amount)
+                .unwrap_or_else(|| panic_with_error!(env, VaultError::InvalidAmount));
+        } else {
+            locked = locked
+                .checked_add(lot.amount)
+                .unwrap_or_else(|| panic_with_error!(env, VaultError::InvalidAmount));
+        }
+    }
+    (matured, locked)
+}
+
+/// Move matured lots into liquid accounting and return the moved amount.
+fn release_matured(env: &Env, who: &Address) -> i128 {
+    let now = env.ledger().timestamp();
+    let lots = read_locked(env, who);
+    if lots.is_empty() {
+        return 0;
+    }
+    let mut remaining = Vec::new(env);
+    let mut matured: i128 = 0;
+    for lot in lots.iter() {
+        if lot.unlock_at <= now {
+            matured = matured
+                .checked_add(lot.amount)
+                .unwrap_or_else(|| panic_with_error!(env, VaultError::InvalidAmount));
+        } else {
+            remaining.push_back(lot);
+        }
+    }
+    if matured > 0 {
+        write_locked(env, who, &remaining);
+    }
+    matured
+}
+
 #[contractimpl]
 impl CoveredVault {
     pub fn __constructor(
@@ -187,6 +276,55 @@ impl CoveredVault {
         new_balance
     }
 
+    /// Deposit `amount` as a locked reserve that becomes liquid at `unlock_at`.
+    /// Returns the holder's total balance (liquid plus locked).
+    pub fn deposit_locked(env: Env, from: Address, amount: i128, unlock_at: u64) -> i128 {
+        from.require_auth();
+        if env
+            .storage()
+            .instance()
+            .get::<_, Address>(&DataKey::MigratedTo)
+            .is_some()
+        {
+            panic_with_error!(&env, VaultError::Migrated);
+        }
+        if amount <= 0 {
+            panic_with_error!(&env, VaultError::InvalidAmount);
+        }
+        if amount < Self::min_deposit(env.clone()) {
+            panic_with_error!(&env, VaultError::BelowMinimumDeposit);
+        }
+        if unlock_at <= env.ledger().timestamp() {
+            panic_with_error!(&env, VaultError::InvalidMaturity);
+        }
+        let cfg = config(&env);
+        if !is_open(&env, &cfg) {
+            panic_with_error!(&env, VaultError::NotCovered);
+        }
+        token::TokenClient::new(&env, &cfg.asset).transfer(
+            &from,
+            env.current_contract_address(),
+            &amount,
+        );
+        let mut lots = read_locked(&env, &from);
+        lots.push_back(LockedBalance {
+            holder: from.clone(),
+            amount,
+            unlock_at,
+        });
+        write_locked(&env, &from, &lots);
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_EXTEND_TO);
+        ReserveLocked {
+            from: from.clone(),
+            amount,
+            unlock_at,
+        }
+        .publish(&env);
+        Self::total_balance(env, from)
+    }
+
     pub fn withdraw(env: Env, to: Address, amount: i128) -> i128 {
         to.require_auth();
         if env
@@ -200,7 +338,17 @@ impl CoveredVault {
         if amount <= 0 {
             panic_with_error!(&env, VaultError::InvalidAmount);
         }
-        let current = balance_of(&env, &to);
+        let matured = release_matured(&env, &to);
+        if matured > 0 {
+            ReserveMatured {
+                holder: to.clone(),
+                amount: matured,
+            }
+            .publish(&env);
+        }
+        let current = balance_of(&env, &to)
+            .checked_add(matured)
+            .unwrap_or_else(|| panic_with_error!(&env, VaultError::InvalidAmount));
         if amount > current {
             panic_with_error!(&env, VaultError::InsufficientBalance);
         }
@@ -217,7 +365,29 @@ impl CoveredVault {
     }
 
     pub fn balance(env: Env, of: Address) -> i128 {
+        Self::liquid_balance(env, of)
+    }
+
+    /// Liquid balance: stored liquid funds plus locked lots that have matured.
+    pub fn liquid_balance(env: Env, of: Address) -> i128 {
+        let (matured, _) = locked_breakdown(&env, &of);
         balance_of(&env, &of)
+            .checked_add(matured)
+            .unwrap_or(i128::MAX)
+    }
+
+    /// Locked balance: only lots whose `unlock_at` is still in the future.
+    pub fn locked_balance(env: Env, of: Address) -> i128 {
+        locked_breakdown(&env, &of).1
+    }
+
+    /// Liquid plus locked balance.
+    pub fn total_balance(env: Env, of: Address) -> i128 {
+        let (matured, locked) = locked_breakdown(&env, &of);
+        balance_of(&env, &of)
+            .checked_add(matured)
+            .and_then(|value| value.checked_add(locked))
+            .unwrap_or(i128::MAX)
     }
 
     pub fn config(env: Env) -> VaultConfig {
@@ -284,10 +454,12 @@ impl CoveredVault {
         }
 
         let mut balances = Vec::new(&env);
+        let mut locked_lots = Vec::new(&env);
         let mut total: i128 = 0;
         let mut accounts: u32 = 0;
         for holder in holders.iter() {
             let amount = balance_of(&env, &holder);
+            let mut has_value = false;
             if amount > 0 {
                 total = total
                     .checked_add(amount)
@@ -296,6 +468,18 @@ impl CoveredVault {
                     holder: holder.clone(),
                     amount,
                 });
+                has_value = true;
+            }
+            for lot in read_locked(&env, &holder).iter() {
+                if lot.amount > 0 {
+                    total = total
+                        .checked_add(lot.amount)
+                        .unwrap_or_else(|| panic_with_error!(&env, VaultError::InvalidMigration));
+                    locked_lots.push_back(lot);
+                    has_value = true;
+                }
+            }
+            if has_value {
                 accounts = accounts.saturating_add(1);
             }
         }
@@ -307,8 +491,10 @@ impl CoveredVault {
         env.storage()
             .instance()
             .set(&DataKey::MigratedTo, &new_vault);
-        for entry in balances.iter() {
-            set_balance(&env, &entry.holder, 0);
+        let empty = Vec::new(&env);
+        for holder in holders.iter() {
+            set_balance(&env, &holder, 0);
+            write_locked(&env, &holder, &empty);
         }
         env.storage()
             .instance()
@@ -324,6 +510,7 @@ impl CoveredVault {
             max_age: cfg.max_age,
             min_tier: cfg.min_tier,
             balances,
+            locked: locked_lots,
         };
         VaultMigrationClient::new(&env, &new_vault)
             .import_migration(&env.current_contract_address(), &migration);
@@ -363,6 +550,7 @@ impl CoveredVault {
         }
         let mut total: i128 = 0;
         let mut accounts: u32 = 0;
+        let mut seen: Vec<Address> = Vec::new(&env);
         for entry in migration.balances.iter() {
             if entry.amount <= 0 {
                 panic_with_error!(&env, VaultError::InvalidMigration);
@@ -370,7 +558,22 @@ impl CoveredVault {
             total = total
                 .checked_add(entry.amount)
                 .unwrap_or_else(|| panic_with_error!(&env, VaultError::InvalidMigration));
-            accounts = accounts.saturating_add(1);
+            if !seen.contains(&entry.holder) {
+                seen.push_back(entry.holder.clone());
+                accounts = accounts.saturating_add(1);
+            }
+        }
+        for entry in migration.locked.iter() {
+            if entry.amount <= 0 {
+                panic_with_error!(&env, VaultError::InvalidMigration);
+            }
+            total = total
+                .checked_add(entry.amount)
+                .unwrap_or_else(|| panic_with_error!(&env, VaultError::InvalidMigration));
+            if !seen.contains(&entry.holder) {
+                seen.push_back(entry.holder.clone());
+                accounts = accounts.saturating_add(1);
+            }
         }
         let token_client = token::TokenClient::new(&env, &cfg.asset);
         if token_client.balance(&env.current_contract_address()) < total {
@@ -385,6 +588,11 @@ impl CoveredVault {
                 .checked_add(entry.amount)
                 .unwrap_or_else(|| panic_with_error!(&env, VaultError::InvalidMigration));
             set_balance(&env, &entry.holder, new_balance);
+        }
+        for entry in migration.locked.iter() {
+            let mut lots = read_locked(&env, &entry.holder);
+            lots.push_back(entry.clone());
+            write_locked(&env, &entry.holder, &lots);
         }
         env.storage()
             .instance()
